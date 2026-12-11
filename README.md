@@ -41,6 +41,21 @@ mencatat waktu benar-benar terbuka. Pengaturan membandingkan keduanya:
 - **Sedang diuji…** — belum 10 detik sejak layar mati.
 - **GAGAL** — layar soal tidak terbuka; periksa langkah 1–3.
 
+## Memperbarui dari v1.3 yang sudah terpasang
+
+v1.3 yang beredar punya bug di `Updater.download`: setelah mengunduh, semua berkas di
+folder unduhan dihapus kecuali nama APK final — termasuk berkas `.part` yang baru ditulis.
+Akibatnya `renameTo` selalu gagal dan update tidak pernah bisa dipasang. Bug ini sudah
+diperbaiki di source ini.
+
+Karena itu, update pertama dari v1.3 **harus dipasang manual sekali**:
+
+- Bila APK baru ditandatangani **kunci yang sama** dengan v1.3: pasang langsung di atas
+  v1.3. Android menerimanya, pengaturan tetap tersimpan.
+- Bila memakai **kunci baru**: hapus v1.3 dulu, lalu pasang APK baru. Pengaturan lama hilang.
+
+Setelah versi yang diperbaiki terpasang, pembaruan berikutnya berjalan otomatis.
+
 ## Pembaruan mandiri
 
 - Aplikasi mengecek `releases/latest/download/update.json` (paling sering 6 jam sekali,
