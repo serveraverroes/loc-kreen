@@ -71,8 +71,11 @@ object Updater {
             error("SHA-256 APK tidak cocok (rusak saat diunduh?)")
         }
 
-        // Hanya simpan APK versi ini.
-        dir(context).listFiles()?.filter { it.name != apk.name }?.forEach { it.delete() }
+        // Hanya simpan APK versi ini. Jangan hapus berkas .part yang baru saja ditulis:
+        // berkas itu masih harus di-rename menjadi APK final.
+        dir(context).listFiles()
+            ?.filter { it.name != apk.name && it != part }
+            ?.forEach { it.delete() }
         if (!part.renameTo(apk)) error("Gagal menyimpan APK")
         return apk
     }
