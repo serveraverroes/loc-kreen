@@ -6,24 +6,17 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
-import java.io.File
 
-/**
- * Pemeriksa update harian. Memakai JobScheduler supaya tetap berjalan setelah reboot dan
- * tidak membangunkan HP. Bila pemasangan senyap tidak diizinkan, pengguna diberi notifikasi.
- */
+/** Cek update sekali sehari bila ada internet. Diatur ulang setelah HP restart. */
 class UpdateJobService : JobService() {
 
-    @Volatile
-    private var worker: Thread? = null
+    @Volatile private var worker: Thread? = null
 
     override fun onStartJob(params: JobParameters): Boolean {
-        val thread = Thread {
+        worker = Thread {
             runInBackground(applicationContext)
             jobFinished(params, false)
-        }
-        worker = thread
-        thread.start()
+        }.apply { start() }
         return true
     }
 
@@ -37,21 +30,22 @@ class UpdateJobService : JobService() {
         private const val DAY_MS = 24L * 60 * 60 * 1000
 
         fun schedule(context: Context) {
-            val scheduler = context.getSystemService(JobScheduler::class.java) ?: return
-            if (scheduler.getPendingJob(JOB_ID) != null) return
+            val js = context.getSystemService(JobScheduler::class.java)
+            if (js.getPendingJob(JOB_ID) != null) return
             val job = JobInfo.Builder(JOB_ID, ComponentName(context, UpdateJobService::class.java))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .setPeriodic(DAY_MS)
                 .setPersisted(true)
                 .build()
-            runCatching { scheduler.schedule(job) }
+            runCatching { js.schedule(job) }
         }
 
+        /** Cek → unduh → pasang diam-diam bila boleh, selain itu beri notifikasi. */
         fun runInBackground(context: Context) {
             val prefs = Prefs(context)
             try {
                 val info = Updater.check(context) ?: return
-                val apk: File = Updater.download(context, info)
+                val apk = Updater.download(context, info)
                 prefs.updateError = null
                 if (context.packageManager.canRequestPackageInstalls() && Updater.canInstallSilently(context)) {
                     Updater.install(context, apk, interactive = false)

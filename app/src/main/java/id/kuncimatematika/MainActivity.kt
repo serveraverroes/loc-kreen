@@ -2,6 +2,8 @@ package id.kuncimatematika
 
 import android.Manifest
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Typeface
@@ -11,7 +13,6 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.text.format.DateFormat
-import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
@@ -19,7 +20,7 @@ import android.widget.LinearLayout
 import android.widget.RadioGroup
 import android.widget.Switch
 import android.widget.TextView
-import java.io.File
+import android.widget.Toast
 
 /** Layar pengaturan. Hanya bisa dibuka saat tidak terkunci. */
 class MainActivity : Activity() {
@@ -42,16 +43,15 @@ class MainActivity : Activity() {
     private lateinit var tvInstallPerm: TextView
     private lateinit var btnInstallPerm: Button
 
-    private var updateBusy = false
+    /** Langkah Xiaomi: status dibaca ulang setiap kali layar ini tampil. */
+    private enum class St { OK, MISSING, UNKNOWN, MANUAL }
+    private class Step(val status: TextView, val check: () -> St)
     private val xiaomiSteps = mutableListOf<Step>()
+
+    private var updateBusy = false
 
     private val levelIds = mapOf(Level.MUDAH to R.id.lvl_mudah, Level.SEDANG to R.id.lvl_sedang, Level.SULIT to R.id.lvl_sulit)
     private val countIds = mapOf(1 to R.id.cnt_1, 2 to R.id.cnt_2, 3 to R.id.cnt_3)
-
-    /** Status tiap langkah Xiaomi. MANUAL berarti tidak bisa dideteksi dan belum dicentang. */
-    private enum class St { OK, MISSING, UNKNOWN, MANUAL }
-
-    private class Step(val status: TextView, val check: () -> St)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -70,6 +70,8 @@ class MainActivity : Activity() {
         tvWarn = findViewById(R.id.tv_warn)
         tvSelfTest = findViewById(R.id.tv_selftest)
         tvVersion = findViewById(R.id.tv_version)
+        findViewById<View>(R.id.btn_diag_copy).setOnClickListener { copyDiag() }
+        findViewById<View>(R.id.btn_diag_clear).setOnClickListener { Diag.clear(this); refreshDiag() }
         tvUpdate = findViewById(R.id.tv_update)
         btnUpdate = findViewById(R.id.btn_update)
         tvInstallPerm = findViewById(R.id.tv_install_perm)
@@ -78,7 +80,9 @@ class MainActivity : Activity() {
         btnBattery.setOnClickListener { requestIgnoreBattery() }
         btnUpdate.setOnClickListener { onUpdateButton() }
         btnInstallPerm.setOnClickListener { openInstallPermission() }
-
+        findViewById<Button>(R.id.btn_remove_old).setOnClickListener {
+            runCatching { startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$OLD_PACKAGE"))) }
+        }
         if (Miui.isXiaomi()) buildXiaomiSection() else buildOemSection()
 
         findViewById<RadioGroup>(R.id.grp_level).apply {
@@ -125,25 +129,41 @@ class MainActivity : Activity() {
         handleIntent(intent)
     }
 
-    /** Notifikasi update membawa EXTRA_INSTALL_UPDATE; jangan dipakai saat masih terkunci. */
     private fun handleIntent(intent: Intent?) {
-        if (intent == null || !intent.getBooleanExtra(EXTRA_INSTALL_UPDATE, false)) return
-        intent.removeExtra(EXTRA_INSTALL_UPDATE)
-        if (prefs.locked) return
-        startInstall()
+        if (intent?.getBooleanExtra(EXTRA_INSTALL_UPDATE, false) == true) {
+            intent.removeExtra(EXTRA_INSTALL_UPDATE)
+            if (!prefs.locked) startInstall()
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        // Notifikasi layanan mengarah ke sini: jangan biarkan jadi jalan pintas saat terkunci.
+        // Notifikasi mengarah ke sini: jangan biarkan jadi jalan pintas saat terkunci.
         if (prefs.locked) {
             LockActivity.launch(this)
             return
         }
         refresh()
-        if (System.currentTimeMillis() - prefs.lastUpdateCheck > CHECK_EVERY_MS) {
-            checkUpdate(manual = false)
-        }
+        refreshDiag()
+        if (System.currentTimeMillis() - prefs.lastUpdateCheck > CHECK_EVERY_MS) checkUpdate(manual = false)
+    }
+
+    private fun diagText(): String {
+        val miui = if (Miui.isXiaomi()) " | lock-screen=${Miui.opAllowed(this, Miui.OP_SHOW_WHEN_LOCKED)} bg-start=${Miui.opAllowed(this, Miui.OP_BACKGROUND_START_ACTIVITY)}" else ""
+        val perms = "overlay=${Settings.canDrawOverlays(this)} aktif=${prefs.enabled} ketat=${prefs.strict}$miui"
+        return Diag.header() + "\n" + perms + "\n" + Diag.read(this).ifBlank { getString(R.string.diag_empty) }
+    }
+
+    private fun refreshDiag() {
+        // Tampilkan 40 baris terakhir; salinan berisi semuanya.
+        val t = diagText().lines()
+        findViewById<TextView>(R.id.tv_diag).text = (t.take(2) + t.drop(2).takeLast(40)).joinToString("\n").trimEnd()
+    }
+
+    private fun copyDiag() {
+        val cm = getSystemService(ClipboardManager::class.java)
+        cm.setPrimaryClip(ClipData.newPlainText("loc kreen log", diagText()))
+        Toast.makeText(this, R.string.diag_copied, Toast.LENGTH_SHORT).show()
     }
 
     private fun refresh() {
@@ -166,7 +186,8 @@ class MainActivity : Activity() {
         tvBattery.setText(if (battery) R.string.perm_granted else R.string.perm_recommended)
         btnBattery.isEnabled = !battery
 
-        for (step in xiaomiSteps) showStatus(step.status, step.check())
+        findViewById<View>(R.id.old_section).visibility = if (oldVersionInstalled()) View.VISIBLE else View.GONE
+        xiaomiSteps.forEach { showStatus(it.status, it.check()) }
         refreshSelfTest()
         refreshUpdate()
 
@@ -175,7 +196,8 @@ class MainActivity : Activity() {
         tvStats.text = getString(R.string.stats_fmt, prefs.opens, acc)
     }
 
-    /** Membandingkan waktu percobaan SCREEN_OFF dengan waktu layar soal benar-benar terbuka. */
+    // ---------- Uji mandiri ----------
+
     private fun refreshSelfTest() {
         val attempt = prefs.lastAutoAttempt
         val shown = prefs.lastAutoShown
@@ -183,107 +205,86 @@ class MainActivity : Activity() {
             !prefs.enabled -> getString(R.string.selftest_off) to R.color.page_soft
             attempt == 0L -> getString(R.string.selftest_never) to R.color.page_soft
             shown >= attempt -> getString(R.string.selftest_ok, time(shown)) to R.color.good_ink
-            System.currentTimeMillis() - attempt < 10_000 ->
-                getString(R.string.selftest_wait) to R.color.page_soft
+            System.currentTimeMillis() - attempt < 10_000 -> getString(R.string.selftest_wait) to R.color.page_soft
             else -> getString(R.string.selftest_fail, time(attempt)) to R.color.warn_ink
         }
         tvSelfTest.text = text
         tvSelfTest.setTextColor(getColor(color))
     }
 
+    private fun oldVersionInstalled(): Boolean =
+        packageName != OLD_PACKAGE &&
+            runCatching { packageManager.getPackageInfo(OLD_PACKAGE, 0) }.isSuccess
+
     private fun time(ms: Long): String = DateFormat.format("d MMM, HH:mm", ms).toString()
 
-    // ---------- Panduan Xiaomi ----------
+    // ---------- Xiaomi / POCO ----------
 
     private fun buildXiaomiSection() {
         findViewById<View>(R.id.oem_section).visibility = View.GONE
         findViewById<View>(R.id.xiaomi_section).visibility = View.VISIBLE
         val box = findViewById<LinearLayout>(R.id.xiaomi_steps)
 
-        xiaomiRow(box, 1, R.string.x1_title, R.string.x1_detail, { Settings.canDrawOverlays(this) },
-            null, R.string.open_settings) { openOverlaySettings() }
-        xiaomiRow(box, 2, R.string.x2_title, R.string.x2_detail,
-            { Miui.opAllowed(this, Miui.OP_SHOW_WHEN_LOCKED) }, null, R.string.open_settings) {
-            Miui.openOtherPermissions(this)
-        }
-        xiaomiRow(box, 3, R.string.x3_title, R.string.x3_detail,
-            { Miui.opAllowed(this, Miui.OP_BACKGROUND_START_ACTIVITY) }, null, R.string.open_settings) {
-            Miui.openOtherPermissions(this)
-        }
-        // Langkah 4–6 tidak bisa dideteksi; centang manual disimpan.
-        xiaomiRow(box, 4, R.string.x4_title, R.string.x4_detail, null, "autostart",
-            R.string.open_settings) { Miui.openAutostart(this) }
-        xiaomiRow(box, 5, R.string.x5_title, R.string.x5_detail, null, "battery",
-            R.string.open_settings) { Miui.openBatterySaver(this) }
-        xiaomiRow(box, 6, R.string.x6_title, R.string.x6_detail, null, "recents", null, null)
-    }
-
-    private fun xiaomiRow(
-        box: LinearLayout,
-        number: Int,
-        titleRes: Int,
-        detailRes: Int,
-        check: (() -> Boolean?)?,
-        manualKey: String?,
-        buttonRes: Int?,
-        action: (() -> Unit)?
-    ) {
-        val item = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(10), 0, dp(10))
-        }
-        item.addView(TextView(this).apply {
-            text = getString(R.string.step_fmt, number, getString(titleRes))
-            setTextColor(getColor(R.color.page_ink))
-            textSize = 16f
-            setTypeface(typeface, Typeface.BOLD)
-        })
-        item.addView(TextView(this).apply {
-            setText(detailRes)
-            setTextColor(getColor(R.color.page_soft))
-            textSize = 13f
-        })
-
-        val line = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val status = TextView(this).apply { textSize = 14f }
-        line.addView(status, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        if (buttonRes != null && action != null) {
-            line.addView(Button(this).apply {
-                setText(buttonRes)
-                isAllCaps = false
-                setOnClickListener { action() }
+        fun row(n: Int, title: Int, detail: Int, check: (() -> Boolean?)?, manualKey: String?, action: Int?, onAction: (() -> Unit)?) {
+            val wrap = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(10), 0, dp(10))
+            }
+            wrap.addView(TextView(this).apply {
+                text = getString(R.string.step_fmt, n, getString(title))
+                setTextColor(getColor(R.color.page_ink))
+                textSize = 16f
+                setTypeface(typeface, Typeface.BOLD)
             })
-        }
-        item.addView(line)
+            wrap.addView(TextView(this).apply {
+                setText(detail)
+                setTextColor(getColor(R.color.page_soft))
+                textSize = 13f
+            })
+            val line = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+            }
+            val status = TextView(this).apply { textSize = 14f }
+            line.addView(status, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            if (action != null && onAction != null) {
+                line.addView(Button(this).apply {
+                    setText(action)
+                    isAllCaps = false
+                    setOnClickListener { onAction() }
+                })
+            }
+            wrap.addView(line)
 
-        val checker: () -> St = when {
-            check != null -> {
-                val c = check
-                { when (c()) { true -> St.OK; false -> St.MISSING; null -> St.UNKNOWN } }
-            }
-            manualKey != null -> {
-                val key = manualKey
-                val cb = CheckBox(this).apply {
-                    setText(R.string.step_manual_done)
-                    isChecked = prefs.manualDone(key)
+            val checker: () -> St = when {
+                check != null -> { { when (check()) { true -> St.OK; false -> St.MISSING; null -> St.UNKNOWN } } }
+                manualKey != null -> {
+                    val cb = CheckBox(this).apply {
+                        setText(R.string.step_manual_done)
+                        isChecked = prefs.manualDone(manualKey)
+                        setOnCheckedChangeListener { _, on -> prefs.setManualDone(manualKey, on); refresh() }
+                    }
+                    wrap.addView(cb)
+                    val manual: () -> St = { if (prefs.manualDone(manualKey)) St.OK else St.MANUAL }
+                    manual
                 }
-                cb.setOnCheckedChangeListener { _, on ->
-                    prefs.setManualDone(key, on)
-                    refresh()
-                }
-                item.addView(cb)
-                val checkManual: () -> St = { if (prefs.manualDone(key)) St.OK else St.MANUAL }
-                checkManual
+                else -> { { St.UNKNOWN } }
             }
-            else -> {
-                { St.UNKNOWN }
-            }
+            xiaomiSteps += Step(status, checker)
+            box.addView(wrap)
         }
-        xiaomiSteps += Step(status, checker)
-        box.addView(item)
+
+        row(1, R.string.x1_title, R.string.x1_detail, { Settings.canDrawOverlays(this) }, null,
+            R.string.open_settings) { openOverlaySettings() }
+        row(2, R.string.x2_title, R.string.x2_detail, { Miui.opAllowed(this, Miui.OP_SHOW_WHEN_LOCKED) }, null,
+            R.string.open_settings) { Miui.openOtherPermissions(this) }
+        row(3, R.string.x3_title, R.string.x3_detail, { Miui.opAllowed(this, Miui.OP_BACKGROUND_START_ACTIVITY) }, null,
+            R.string.open_settings) { Miui.openOtherPermissions(this) }
+        row(4, R.string.x4_title, R.string.x4_detail, null, "autostart",
+            R.string.open_settings) { Miui.openAutostart(this) }
+        row(5, R.string.x5_title, R.string.x5_detail, null, "battery",
+            R.string.open_settings) { Miui.openBatterySaver(this) }
+        row(6, R.string.x6_title, R.string.x6_detail, null, "recents", null, null)
     }
 
     private fun showStatus(tv: TextView, st: St) {
@@ -296,8 +297,6 @@ class MainActivity : Activity() {
         tv.setText(text)
         tv.setTextColor(getColor(color))
     }
-
-    // ---------- Panduan merek lain ----------
 
     private fun buildOemSection() {
         findViewById<TextView>(R.id.tv_oem_title).text = getString(R.string.oem_title, OemSettings.brandName())
@@ -318,21 +317,21 @@ class MainActivity : Activity() {
     private fun refreshUpdate() {
         tvVersion.text = getString(R.string.update_version, BuildConfig.VERSION_NAME)
 
-        val installPerm = packageManager.canRequestPackageInstalls()
-        tvInstallPerm.setText(if (installPerm) R.string.perm_granted else R.string.perm_install_missing)
-        btnInstallPerm.isEnabled = !installPerm
+        val canInstall = packageManager.canRequestPackageInstalls()
+        tvInstallPerm.setText(if (canInstall) R.string.perm_granted else R.string.perm_install_missing)
+        btnInstallPerm.isEnabled = !canInstall
 
         if (updateBusy) return
         val info = Updater.available(this)
-        val error = prefs.updateError
+        val err = prefs.updateError
         when {
             info != null -> {
-                val notes = if (info.notes.isBlank()) "" else "\n${info.notes}"
-                tvUpdate.text = getString(R.string.update_available, info.versionName) + notes
+                tvUpdate.text = getString(R.string.update_available, info.versionName) +
+                    (if (info.notes.isNotBlank()) "\n" + info.notes else "")
                 btnUpdate.text = getString(R.string.update_install, info.versionName)
             }
-            error != null -> {
-                tvUpdate.text = getString(R.string.update_error, error)
+            err != null -> {
+                tvUpdate.text = getString(R.string.update_error, err)
                 btnUpdate.setText(R.string.update_check)
             }
             prefs.lastUpdateCheck > 0 -> {
@@ -359,8 +358,7 @@ class MainActivity : Activity() {
 
     private fun done() {
         updateBusy = false
-        if (isFinishing || isDestroyed) return
-        refresh()
+        if (!isFinishing && !isDestroyed) refresh()
     }
 
     private fun checkUpdate(manual: Boolean) {
@@ -371,7 +369,7 @@ class MainActivity : Activity() {
                 Updater.check(this)
                 prefs.updateError = null
             } catch (e: Exception) {
-                // Kegagalan cek otomatis tidak perlu mengganggu; cek manual ditampilkan.
+                // Pengecekan otomatis yang gagal (mis. tanpa internet) tidak perlu mengganggu.
                 if (manual) prefs.updateError = e.message ?: e.javaClass.simpleName
             }
             runOnUiThread { done() }
@@ -388,7 +386,7 @@ class MainActivity : Activity() {
         setBusy(R.string.update_downloading)
         Thread {
             try {
-                val apk: File = Updater.download(this, info)
+                val apk = Updater.download(this, info)
                 prefs.updateError = null
                 runOnUiThread { tvUpdate.setText(R.string.update_installing) }
                 Updater.install(this, apk, interactive = true)
@@ -401,13 +399,11 @@ class MainActivity : Activity() {
 
     private fun openInstallPermission() {
         runCatching {
-            startActivity(
-                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
-            )
+            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
         }.onFailure { OemSettings.openAppInfo(this) }
     }
 
-    // ---------- Izin lain ----------
+    // ---------- Izin umum ----------
 
     /** Pop-up resmi Android untuk mengecualikan aplikasi dari optimasi baterai. */
     private fun requestIgnoreBattery() {
@@ -439,6 +435,9 @@ class MainActivity : Activity() {
 
     companion object {
         const val EXTRA_INSTALL_UPDATE = "installUpdate"
+
+        /** ID aplikasi versi 1.0–1.2, ditandatangani kunci sementara yang berbeda. */
+        private const val OLD_PACKAGE = "id.kuncimatematika"
         private const val CHECK_EVERY_MS = 6L * 60 * 60 * 1000
     }
 }

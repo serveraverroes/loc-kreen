@@ -28,10 +28,13 @@ class LockService : Service() {
             if (!prefs.enabled) return
             // Tanpa izin tampil di atas aplikasi lain, layar soal tidak bisa muncul:
             // jangan kunci (agar tidak macet), tapi beri tahu pengguna.
-            if (!checkOverlayPermission()) return
+            if (!checkOverlayPermission()) {
+                Diag.log(context, "Layar mati: izin tampil di atas aplikasi lain TIDAK ada, kunci dilewati")
+                return
+            }
+            Diag.log(context, "Layar mati: membuka layar soal")
             prefs.locked = true
             prefs.emergencyUntil = 0L
-            // Titik awal uji otomatis: layar soal harus benar-benar terbuka setelah ini.
             prefs.lastAutoAttempt = System.currentTimeMillis()
             LockActivity.launch(context, fromBackground = true)
         }

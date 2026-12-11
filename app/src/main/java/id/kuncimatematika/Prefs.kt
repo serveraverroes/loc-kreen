@@ -38,26 +38,24 @@ class Prefs(context: Context) {
         get() = sp.getLong("emergencyUntil", 0L)
         set(v) = sp.edit().putLong("emergencyUntil", v).apply()
 
-    /** Waktu percobaan terakhir membuka layar soal dari latar belakang (detik uji otomatis). */
+    /** Uji mandiri: kapan layanan terakhir mencoba membuka layar soal, dan kapan berhasil terbuka. */
     var lastAutoAttempt: Long
         get() = sp.getLong("lastAutoAttempt", 0L)
         set(v) = sp.edit().putLong("lastAutoAttempt", v).apply()
 
-    /** Waktu layar soal benar-benar terbuka dari latar belakang; dibandingkan dengan percobaan. */
     var lastAutoShown: Long
         get() = sp.getLong("lastAutoShown", 0L)
         set(v) = sp.edit().putLong("lastAutoShown", v).apply()
 
-    /** Langkah manual Xiaomi yang tidak bisa dideteksi aplikasi. */
-    fun manualDone(key: String): Boolean = sp.getBoolean("done_$key", false)
-
+    /** Langkah Xiaomi yang tidak bisa dideteksi aplikasi, dicentang manual oleh pengguna. */
+    fun manualDone(key: String) = sp.getBoolean("done_$key", false)
     fun setManualDone(key: String, v: Boolean) = sp.edit().putBoolean("done_$key", v).apply()
 
     var lastUpdateCheck: Long
         get() = sp.getLong("lastUpdateCheck", 0L)
         set(v) = sp.edit().putLong("lastUpdateCheck", v).apply()
 
-    /** JSON rilis yang tersedia, disimpan agar bisa dipasang tanpa jaringan. */
+    /** update.json terakhir yang lebih baru dari versi terpasang (teks JSON), atau null. */
     var availableUpdate: String?
         get() = sp.getString("availableUpdate", null)
         set(v) = sp.edit().putString("availableUpdate", v).apply()

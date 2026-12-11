@@ -8,89 +8,68 @@ import android.content.Intent
 import android.os.Process
 
 /**
- * Deteksi dan pintasan khusus MIUI/HyperOS.
- *
- * Nama op AppOps di bawah ini tidak resmi dan bisa berubah antar versi ROM, jadi hasil
- * "tidak diketahui" (null) memang mungkin. Jangan pernah menganggap null sebagai aman.
+ * Izin khusus MIUI/HyperOS (Xiaomi, Redmi, POCO) yang tidak ada di Android biasa.
+ * Statusnya dibaca lewat AppOps dengan kode op milik MIUI. Ini API tidak resmi:
+ * bila tidak bisa dibaca, hasilnya null ("tidak diketahui"), tidak pernah dianggap aman.
  */
 object Miui {
-
+    /** "Tampilkan di layar Kunci". */
     const val OP_SHOW_WHEN_LOCKED = 10020
+
+    /** "Tampilkan jendela pop-up saat berjalan di latar belakang". */
     const val OP_BACKGROUND_START_ACTIVITY = 10021
 
     fun isXiaomi(): Boolean = OemSettings.brand() == OemSettings.Brand.XIAOMI
 
-    /** true/false bila op terbaca, null bila API internal ini tidak ada di ROM tersebut. */
+    /** true = diizinkan, false = ditolak, null = tidak bisa dibaca. */
     fun opAllowed(context: Context, op: Int): Boolean? = runCatching {
-        val mgr = context.getSystemService(AppOpsManager::class.java)
-        val method = AppOpsManager::class.java.getMethod(
-            "checkOpNoThrow",
-            Int::class.javaPrimitiveType,
-            Int::class.javaPrimitiveType,
-            String::class.java
+        val aom = context.getSystemService(AppOpsManager::class.java)
+        val m = AppOpsManager::class.java.getMethod(
+            "checkOpNoThrow", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, String::class.java
         )
-        (method.invoke(mgr, op, Process.myUid(), context.packageName) as Int) == AppOpsManager.MODE_ALLOWED
+        val mode = m.invoke(aom, op, Process.myUid(), context.packageName) as Int
+        mode == AppOpsManager.MODE_ALLOWED
     }.getOrNull()
 
+    /** Halaman "Izin lainnya" milik MIUI untuk aplikasi ini (berisi langkah 2 dan 3). */
     fun openOtherPermissions(activity: Activity) {
         val pkg = activity.packageName
-        openFirst(
-            activity,
-            listOf(
-                Intent("miui.intent.action.APP_PERM_EDITOR")
-                    .setClassName(
-                        "com.miui.securitycenter",
-                        "com.miui.permcenter.permissions.PermissionsEditorActivity"
-                    )
-                    .putExtra("extra_pkgname", pkg),
-                Intent("miui.intent.action.APP_PERM_EDITOR")
-                    .setClassName(
-                        "com.miui.securitycenter",
-                        "com.miui.permcenter.permissions.AppPermissionsEditorActivity"
-                    )
-                    .putExtra("extra_pkgname", pkg),
-                Intent("miui.intent.action.APP_PERM_EDITOR").putExtra("extra_pkgname", pkg)
-            )
+        val candidates = listOf(
+            Intent("miui.intent.action.APP_PERM_EDITOR")
+                .setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity")
+                .putExtra("extra_pkgname", pkg),
+            Intent("miui.intent.action.APP_PERM_EDITOR")
+                .setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.AppPermissionsEditorActivity")
+                .putExtra("extra_pkgname", pkg),
+            Intent("miui.intent.action.APP_PERM_EDITOR").putExtra("extra_pkgname", pkg),
         )
+        openFirst(activity, candidates)
     }
 
-    fun openAutostart(activity: Activity) {
-        openFirst(
-            activity,
-            listOf(
-                Intent().setComponent(
-                    ComponentName(
-                        "com.miui.securitycenter",
-                        "com.miui.permcenter.autostart.AutoStartManagementActivity"
-                    )
-                )
+    fun openAutostart(activity: Activity) = openFirst(
+        activity,
+        listOf(
+            Intent().setComponent(
+                ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")
             )
         )
-    }
+    )
 
-    fun openBatterySaver(activity: Activity) {
-        openFirst(
-            activity,
-            listOf(
-                Intent()
-                    .setComponent(
-                        ComponentName(
-                            "com.miui.powerkeeper",
-                            "com.miui.powerkeeper.ui.HiddenAppsConfigActivity"
-                        )
-                    )
-                    .putExtra("package_name", activity.packageName)
-                    .putExtra("package_label", activity.getString(R.string.app_name))
+    /** Penghemat baterai MIUI untuk aplikasi ini (pilih "Tidak ada batasan"). */
+    fun openBatterySaver(activity: Activity) = openFirst(
+        activity,
+        listOf(
+            Intent().setComponent(
+                ComponentName("com.miui.powerkeeper", "com.miui.powerkeeper.ui.HiddenAppsConfigActivity")
             )
+                .putExtra("package_name", activity.packageName)
+                .putExtra("package_label", activity.getString(R.string.app_name)),
         )
-    }
+    )
 
     private fun openFirst(activity: Activity, intents: List<Intent>) {
-        for (intent in intents) {
-            val ok = runCatching {
-                activity.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }.isSuccess
-            if (ok) return
+        for (i in intents) {
+            if (runCatching { activity.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return
         }
         OemSettings.openAppInfo(activity)
     }

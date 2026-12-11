@@ -2,15 +2,18 @@ package id.kuncimatematika
 
 import org.json.JSONObject
 
-/** Isi berkas update.json pada rilis GitHub. Hanya URL https dan SHA-256 yang sah diterima. */
+/**
+ * Isi update.json yang diterbitkan workflow Release:
+ * {"versionCode":10400,"versionName":"1.4","apkUrl":"https://…/loc-kreen-1.4.apk","sha256":"…","notes":"…"}
+ */
 data class UpdateInfo(
     val versionCode: Long,
     val versionName: String,
     val apkUrl: String,
     val sha256: String,
-    val notes: String
+    val notes: String,
 ) {
-    fun isNewerThan(installedCode: Long): Boolean = versionCode > installedCode
+    fun isNewerThan(installedCode: Long) = versionCode > installedCode
 
     fun toJson(): String = JSONObject()
         .put("versionCode", versionCode)
@@ -23,6 +26,7 @@ data class UpdateInfo(
     companion object {
         private val SHA256 = Regex("^[0-9a-f]{64}$")
 
+        /** Menolak isi yang tidak lengkap atau mencurigakan: hanya https dan hash SHA-256 yang sah. */
         fun parse(text: String): UpdateInfo {
             val o = JSONObject(text)
             val info = UpdateInfo(
@@ -30,7 +34,7 @@ data class UpdateInfo(
                 versionName = o.getString("versionName"),
                 apkUrl = o.getString("apkUrl"),
                 sha256 = o.getString("sha256").lowercase(),
-                notes = o.optString("notes", "")
+                notes = o.optString("notes", ""),
             )
             require(info.versionCode > 0) { "versionCode tidak sah" }
             require(info.apkUrl.startsWith("https://")) { "apkUrl harus https" }
@@ -38,13 +42,11 @@ data class UpdateInfo(
             return info
         }
 
-        /** "1.4" → 10400, "1.4.2" → 10402. Bagian versi 0–99. */
+        /** Rumus yang sama dengan app/build.gradle.kts: 1.4 → 10400, 1.4.2 → 10402. */
         fun codeFor(versionName: String): Long {
-            val parts = versionName.split(".")
-            require(parts.size in 2..3) { "format versi: 1.4 atau 1.4.2" }
-            val nums = parts.map { it.toLongOrNull() ?: throw IllegalArgumentException("format versi: 1.4 atau 1.4.2") }
-            require(nums.all { it in 0L..99L }) { "format versi: 1.4 atau 1.4.2" }
-            return nums[0] * 10_000 + nums[1] * 100 + (nums.getOrNull(2) ?: 0)
+            val p = versionName.split(".").map { it.toLong() }
+            require(p.size in 2..3 && p.all { it in 0..99 }) { "format versi: 1.4 atau 1.4.2" }
+            return p[0] * 10000 + p[1] * 100 + p.getOrElse(2) { 0 }
         }
     }
 }

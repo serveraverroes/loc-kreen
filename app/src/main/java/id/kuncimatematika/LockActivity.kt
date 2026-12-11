@@ -47,6 +47,7 @@ class LockActivity : Activity() {
         prefs = Prefs(this)
         if (!prefs.locked) { finish(); return }
         recordAutoShown(intent)
+        Diag.log(this, "Layar soal dibuka (${if (savedInstanceState != null) "dipulihkan" else "baru"})")
 
         setContentView(R.layout.activity_lock)
         tvQuestion = findViewById(R.id.question)
@@ -54,7 +55,8 @@ class LockActivity : Activity() {
         tvMsg = findViewById(R.id.message)
         dots = findViewById(R.id.dots)
         card = findViewById(R.id.card)
-        buildKeypad(findViewById(R.id.pad))
+        val pad = findViewById<LinearLayout>(R.id.pad)
+        pad.post { buildKeypad(pad); updateWait() }
         findViewById<View>(R.id.emergency).setOnClickListener { emergency() }
 
         if (savedInstanceState != null) {
@@ -85,13 +87,11 @@ class LockActivity : Activity() {
         recordAutoShown(intent)
     }
 
-    /**
-     * Mencatat bahwa layar soal benar-benar terbuka dari latar belakang. Uji otomatis di
-     * pengaturan membandingkan waktu ini dengan waktu percobaan SCREEN_OFF.
-     */
+    /** Bukti bahwa sistem (termasuk MIUI) mengizinkan layar soal dibuka dari latar belakang. */
     private fun recordAutoShown(intent: Intent?) {
-        if (intent?.getBooleanExtra(EXTRA_FROM_BACKGROUND, false) != true) return
-        prefs.lastAutoShown = System.currentTimeMillis()
+        if (intent?.getBooleanExtra(EXTRA_FROM_BACKGROUND, false) == true) {
+            prefs.lastAutoShown = System.currentTimeMillis()
+        }
     }
 
     @Deprecated("Dipakai hanya di bawah Android 13")
@@ -102,18 +102,37 @@ class LockActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        Diag.log(this, "Layar soal tampil (onResume)")
         if (!prefs.locked) { finish(); return }
         handler.post(waitTicker)
     }
 
     override fun onPause() {
         handler.removeCallbacks(waitTicker)
+        Diag.log(this, "Layar soal tertutup/terjeda (onPause), finishing=$isFinishing, terkunci=${prefs.locked}")
         super.onPause()
+    }
+
+    override fun onStop() {
+        Diag.log(this, "Layar soal tidak terlihat (onStop), finishing=$isFinishing")
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        Diag.log(this, "Layar soal dihancurkan (onDestroy), finishing=$isFinishing")
+        super.onDestroy()
+    }
+
+    /** Fokus hilang tanpa onPause = ada jendela lain (mis. milik MIUI) menutupi layar soal. */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        Diag.log(this, if (hasFocus) "Fokus kembali ke layar soal" else "Fokus hilang dari layar soal")
     }
 
     /** Dipanggil saat pengguna menekan Home/Recents. Mode ketat memunculkan layar kunci lagi. */
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
+        Diag.log(this, "Pengguna menekan Home/Recents")
         if (prefs.locked && prefs.strict && System.currentTimeMillis() >= prefs.emergencyUntil) {
             handler.postDelayed({ if (prefs.locked) launch(applicationContext) }, 400)
         }
@@ -143,8 +162,11 @@ class LockActivity : Activity() {
 
     private fun buildKeypad(pad: LinearLayout) {
         val rows = listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf(DEL, "0", OK))
-        val h = dp(64)
+        if (keys.isNotEmpty()) return
         val gap = dp(8)
+        // 4 baris tombol harus muat di tinggi yang tersedia; maks 64dp, min 44dp (target sentuh).
+        val avail = pad.height - pad.paddingTop - pad.paddingBottom
+        val h = ((avail / 4) - gap).coerceIn(dp(44), dp(64))
         for (row in rows) {
             val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             for (k in row) {
@@ -203,6 +225,7 @@ class LockActivity : Activity() {
 
         prefs.wrong += 1
         wrongInRow += 1
+        Diag.log(this, "Jawaban salah ke-$wrongInRow")
         shake()
         if (wrongInRow >= MAX_WRONG) {
             prefs.waitUntil = System.currentTimeMillis() + WAIT_MS
@@ -236,6 +259,7 @@ class LockActivity : Activity() {
     }
 
     private fun unlock() {
+        Diag.log(this, "Jawaban benar: terbuka")
         prefs.locked = false
         prefs.opens += 1
         val km = getSystemService(KeyguardManager::class.java)
@@ -253,6 +277,7 @@ class LockActivity : Activity() {
 
     /** Membuka dialer 112 dan menangguhkan mode ketat 2 menit. Kunci aktif lagi saat layar mati. */
     private fun emergency() {
+        Diag.log(this, "Tombol darurat ditekan")
         prefs.emergencyUntil = System.currentTimeMillis() + 120_000
         runCatching {
             startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:112")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -308,18 +333,19 @@ class LockActivity : Activity() {
         private const val OK = "ok"
         private const val WAIT_TAG = "wait"
         private const val MAX_LEN = 2
-        private const val EXTRA_FROM_BACKGROUND = "fromBackground"
         const val MAX_WRONG = 3
         const val WAIT_MS = 15_000L
+
+        private const val EXTRA_FROM_BACKGROUND = "fromBackground"
 
         fun launch(context: Context, fromBackground: Boolean = false) {
             val i = Intent(context, LockActivity::class.java)
                 .putExtra(EXTRA_FROM_BACKGROUND, fromBackground)
                 .addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                        Intent.FLAG_ACTIVITY_NO_ANIMATION
-                )
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_NO_ANIMATION
+            )
             runCatching { context.startActivity(i) }
         }
     }

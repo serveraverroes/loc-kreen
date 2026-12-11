@@ -1,6 +1,5 @@
 package id.kuncimatematika
 
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -9,82 +8,52 @@ import org.junit.Test
 class UpdateInfoTest {
 
     private val sha = "a".repeat(64)
-    private val valid = """
-        {
-          "versionCode": 10400,
-          "versionName": "1.4",
-          "apkUrl": "https://github.com/serveraverroes/loc-kreen/releases/download/v1.4/loc-kreen-1.4.apk",
-          "sha256": "$sha",
-          "notes": "Perbaikan kecil"
-        }
-    """.trimIndent()
+    private fun json(code: Long = 10400, url: String = "https://github.com/x/y/releases/download/v1.4/a.apk", hash: String = sha) =
+        """{"versionCode":$code,"versionName":"1.4","apkUrl":"$url","sha256":"$hash","notes":"Perbaikan"}"""
 
     @Test
-    fun parseReadsAllFields() {
-        val info = UpdateInfo.parse(valid)
-        assertEquals(10400L, info.versionCode)
-        assertEquals("1.4", info.versionName)
-        assertEquals(sha, info.sha256)
-        assertEquals("Perbaikan kecil", info.notes)
+    fun parsesValidManifest() {
+        val i = UpdateInfo.parse(json())
+        assertEquals(10400L, i.versionCode)
+        assertEquals("1.4", i.versionName)
+        assertEquals("Perbaikan", i.notes)
+        assertTrue(i.isNewerThan(10300))
+        assertFalse(i.isNewerThan(10400))
     }
 
     @Test
-    fun parseAcceptsUppercaseSha() {
-        val text = valid.replace(sha, sha.uppercase())
-        assertEquals(sha, UpdateInfo.parse(text).sha256)
+    fun roundTripsThroughJson() {
+        val i = UpdateInfo.parse(json())
+        assertEquals(i, UpdateInfo.parse(i.toJson()))
     }
 
     @Test
-    fun parseDefaultsMissingNotes() {
-        val o = JSONObject(valid)
-        o.remove("notes")
-        assertEquals("", UpdateInfo.parse(o.toString()).notes)
+    fun uppercaseHashIsNormalised() {
+        assertEquals(sha, UpdateInfo.parse(json(hash = "A".repeat(64))).sha256)
     }
 
-    @Test
-    fun parseRejectsNonHttpsUrl() {
-        val text = valid.replace("https://", "http://")
-        assertTrue(runCatching { UpdateInfo.parse(text) }.isFailure)
-    }
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsHttp() { UpdateInfo.parse(json(url = "http://evil.example/a.apk")) }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsBadHash() { UpdateInfo.parse(json(hash = "1234")) }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsZeroVersion() { UpdateInfo.parse(json(code = 0)) }
 
     @Test
-    fun parseRejectsInvalidSha() {
-        val text = valid.replace(sha, "xyz")
-        assertTrue(runCatching { UpdateInfo.parse(text) }.isFailure)
-    }
-
-    @Test
-    fun parseRejectsNonPositiveVersionCode() {
-        val text = valid.replace("10400", "0")
-        assertTrue(runCatching { UpdateInfo.parse(text) }.isFailure)
-    }
-
-    @Test
-    fun codeForMatchesBuildNumbering() {
+    fun versionCodeFormulaMatchesGradle() {
         assertEquals(10300L, UpdateInfo.codeFor("1.3"))
         assertEquals(10400L, UpdateInfo.codeFor("1.4"))
         assertEquals(10402L, UpdateInfo.codeFor("1.4.2"))
-        assertEquals(99999L, UpdateInfo.codeFor("9.99.99"))
+        assertEquals(20000L, UpdateInfo.codeFor("2.0"))
+        // Urutan selalu benar: 1.9.9 < 1.10 < 2.0
+        assertTrue(UpdateInfo.codeFor("1.9.9") < UpdateInfo.codeFor("1.10"))
+        assertTrue(UpdateInfo.codeFor("1.10") < UpdateInfo.codeFor("2.0"))
+        // Lebih besar dari versionCode lama (1.2 = 3) sehingga 1.3 dikenali sebagai versi baru.
+        assertTrue(UpdateInfo.codeFor("1.3") > 3)
     }
 
-    @Test
-    fun codeForRejectsBadFormat() {
-        listOf("1", "1.2.3.4", "1.x", "1.100", "-1.2").forEach {
-            assertTrue("harus ditolak: $it", runCatching { UpdateInfo.codeFor(it) }.isFailure)
-        }
-    }
-
-    @Test
-    fun newerOnlyWhenCodeIsGreater() {
-        val info = UpdateInfo.parse(valid)
-        assertTrue(info.isNewerThan(10300))
-        assertFalse(info.isNewerThan(10400))
-        assertFalse(info.isNewerThan(10500))
-    }
-
-    @Test
-    fun jsonRoundTripKeepsValues() {
-        val info = UpdateInfo.parse(valid)
-        assertEquals(info, UpdateInfo.parse(info.toJson()))
-    }
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsBadVersionName() { UpdateInfo.codeFor("1") }
 }

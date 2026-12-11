@@ -3,9 +3,6 @@ build/
 local.properties
 *.apk
 .idea/
-
-# Kunci tanda tangan tidak boleh masuk repo
+keystore.properties
 *.jks
 *.keystore
-*.p12
-keystore.properties

@@ -14,23 +14,24 @@ import java.net.URL
 import java.security.MessageDigest
 
 /**
- * Pemeriksa dan pemasang update.
- *
- * Rilis dibaca dari UPDATE_URL (aset update.json pada rilis GitHub terbaru), APK diunduh,
- * dicocokkan SHA-256-nya, lalu diserahkan ke PackageInstaller. Bila pemasangan senyap tidak
- * diizinkan (kebanyakan ROM), pengguna cukup mengetuk notifikasi untuk menyetujui.
+ * Auto-update dari GitHub Releases.
+ * 1. check(): baca update.json rilis terbaru.
+ * 2. download(): unduh APK dan cocokkan SHA-256.
+ * 3. install(): pasang lewat PackageInstaller. Android sendiri menolak APK yang
+ *    ditandatangani kunci lain, jadi hanya rilis resmi yang bisa memperbarui aplikasi.
+ * Semua fungsi jaringan bersifat blocking: panggil dari thread latar.
  */
 object Updater {
 
     private const val CHANNEL = "update"
     private const val NOTIF_ID = 3
-    private const val MAX_REDIRECTS = 5
 
+    @Suppress("UNUSED_PARAMETER")
     fun installedCode(context: Context): Long = BuildConfig.VERSION_CODE.toLong()
 
-    /** Cek rilis terbaru. Hasilnya disimpan agar bisa dipasang tanpa jaringan. */
     fun check(context: Context): UpdateInfo? {
-        val info = UpdateInfo.parse(httpGet(BuildConfig.UPDATE_URL).decodeToString())
+        val text = httpGet(BuildConfig.UPDATE_URL).decodeToString()
+        val info = UpdateInfo.parse(text)
         val prefs = Prefs(context)
         prefs.lastUpdateCheck = System.currentTimeMillis()
         return if (info.isNewerThan(installedCode(context))) {
@@ -42,18 +43,13 @@ object Updater {
         }
     }
 
-    /** Update yang sudah diunduh/diketahui dan masih lebih baru dari versi terpasang. */
-    fun available(context: Context): UpdateInfo? {
-        val raw = Prefs(context).availableUpdate ?: return null
-        val info = runCatching { UpdateInfo.parse(raw) }.getOrNull() ?: return null
-        return if (info.isNewerThan(installedCode(context))) info else null
-    }
+    fun available(context: Context): UpdateInfo? =
+        Prefs(context).availableUpdate?.let { runCatching { UpdateInfo.parse(it) }.getOrNull() }
+            ?.takeIf { it.isNewerThan(installedCode(context)) }
 
-    private fun dir(context: Context): File =
-        File(context.filesDir, CHANNEL).apply { mkdirs() }
+    private fun dir(context: Context) = File(context.filesDir, "update").apply { mkdirs() }
 
-    fun apkFile(context: Context, info: UpdateInfo): File =
-        File(dir(context), "loc-kreen-${info.versionCode}.apk")
+    fun apkFile(context: Context, info: UpdateInfo) = File(dir(context), "loc-kreen-${info.versionCode}.apk")
 
     fun isDownloaded(context: Context, info: UpdateInfo): Boolean {
         val f = apkFile(context, info)
@@ -61,80 +57,76 @@ object Updater {
     }
 
     fun download(context: Context, info: UpdateInfo): File {
-        val apk = apkFile(context, info)
-        if (isDownloaded(context, info)) return apk
-
-        val part = File(apk.path + ".part")
-        part.writeBytes(httpGet(info.apkUrl))
-        if (sha256(part) != info.sha256) {
-            part.delete()
+        val target = apkFile(context, info)
+        if (isDownloaded(context, info)) return target
+        val tmp = File(target.path + ".part")
+        tmp.writeBytes(httpGet(info.apkUrl))
+        val actual = sha256(tmp)
+        if (actual != info.sha256) {
+            tmp.delete()
             error("SHA-256 APK tidak cocok (rusak saat diunduh?)")
         }
-
-        // Hanya simpan APK versi ini. Jangan hapus berkas .part yang baru saja ditulis:
-        // berkas itu masih harus di-rename menjadi APK final.
-        dir(context).listFiles()
-            ?.filter { it.name != apk.name && it != part }
-            ?.forEach { it.delete() }
-        if (!part.renameTo(apk)) error("Gagal menyimpan APK")
-        return apk
+        // Buang unduhan lama, tapi JANGAN hapus berkas .part yang baru ditulis:
+        // berkas itu masih harus di-rename menjadi APK final (bug di 1.3).
+        dir(context).listFiles()?.filter { it != target && it != tmp }?.forEach { it.delete() }
+        if (!tmp.renameTo(target)) error("Gagal menyimpan APK")
+        return target
     }
 
     fun cleanDownloads(context: Context) {
         dir(context).listFiles()?.forEach { it.delete() }
     }
 
-    /** True bila aplikasi ini installer of record (pembaruan diri sendiri bisa senyap). */
+    /** Boleh memasang tanpa konfirmasi? Hanya Android 12+ dan bila loc kreen sendiri pemasang terakhirnya. */
     fun canInstallSilently(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < 31) return false
-        val source = runCatching {
-            context.packageManager.getInstallSourceInfo(context.packageName)
-        }.getOrNull() ?: return false
-        return source.installingPackageName == context.packageName
+        val src = runCatching { context.packageManager.getInstallSourceInfo(context.packageName) }.getOrNull()
+        return src?.installingPackageName == context.packageName
     }
 
+    /**
+     * Mulai pemasangan. interactive=true bila dipicu pengguna (layar konfirmasi Android langsung dibuka);
+     * false dari latar: bila Android tetap minta konfirmasi, yang muncul notifikasi.
+     */
     fun install(context: Context, apk: File, interactive: Boolean) {
         val installer = context.packageManager.packageInstaller
-        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
-            setAppPackageName(context.packageName)
-            if (Build.VERSION.SDK_INT >= 31) {
-                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
-            }
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        params.setAppPackageName(context.packageName)
+        if (Build.VERSION.SDK_INT >= 31) {
+            params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         }
         val id = installer.createSession(params)
         installer.openSession(id).use { session ->
-            session.openWrite("base.apk", 0L, apk.length()).use { out ->
+            session.openWrite("base.apk", 0, apk.length()).use { out ->
                 apk.inputStream().use { it.copyTo(out) }
                 session.fsync(out)
             }
-            val callback = Intent(context, InstallReceiver::class.java)
+            val status = Intent(context, InstallReceiver::class.java)
                 .putExtra(InstallReceiver.EXTRA_INTERACTIVE, interactive)
-            val pending = PendingIntent.getBroadcast(
-                context,
-                id,
-                callback,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            val pi = PendingIntent.getBroadcast(
+                context, id, status, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
             )
-            session.commit(pending.intentSender)
+            session.commit(pi.intentSender)
         }
     }
 
     fun notifyReady(context: Context, info: UpdateInfo) {
-        val title = context.getString(R.string.update_notif_title, info.versionName)
-        val text = info.notes.ifBlank { context.getString(R.string.update_notif_text) }
-        notify(context, title, text)
+        notify(
+            context,
+            context.getString(R.string.update_notif_title, info.versionName),
+            info.notes.ifBlank { context.getString(R.string.update_notif_text) },
+        )
     }
 
     fun notify(context: Context, title: String, text: String) {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL, context.getString(R.string.update_channel), NotificationManager.IMPORTANCE_HIGH)
+            NotificationChannel(CHANNEL, context.getString(R.string.update_channel), NotificationManager.IMPORTANCE_DEFAULT)
         )
         val open = PendingIntent.getActivity(
-            context,
-            2,
+            context, 2,
             Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_INSTALL_UPDATE, true),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         nm.notify(
             NOTIF_ID,
@@ -155,29 +147,28 @@ object Updater {
 
     private fun httpGet(url: String): ByteArray {
         var current = URL(url)
-        var redirects = 0
-        while (true) {
-            val conn = current.openConnection() as HttpURLConnection
-            conn.connectTimeout = 15_000
-            conn.readTimeout = 60_000
-            conn.instanceFollowRedirects = false
-            conn.setRequestProperty("User-Agent", "loc-kreen-updater")
+        repeat(5) {
+            val c = current.openConnection() as HttpURLConnection
+            c.connectTimeout = 15_000
+            c.readTimeout = 60_000
+            c.instanceFollowRedirects = false
+            c.setRequestProperty("User-Agent", "loc-kreen-updater")
             try {
-                val code = conn.responseCode
-                if (code in 200..299) return conn.inputStream.use { it.readBytes() }
-                if (code == 404) error("Belum ada rilis (404)")
-                if (code !in listOf(301, 302, 303, 307, 308)) error("HTTP $code")
-
-                val location = conn.getHeaderField("Location") ?: error("Redirect tanpa Location")
-                val next = URL(current, location)
-                require(next.protocol == "https") { "Redirect ke non-https ditolak" }
-                current = next
-                redirects++
-                if (redirects >= MAX_REDIRECTS) error("Terlalu banyak redirect")
+                when (val code = c.responseCode) {
+                    in 200..299 -> return c.inputStream.use { it.readBytes() }
+                    301, 302, 303, 307, 308 -> {
+                        val next = URL(current, c.getHeaderField("Location") ?: error("Redirect tanpa Location"))
+                        require(next.protocol == "https") { "Redirect ke non-https ditolak" }
+                        current = next
+                    }
+                    404 -> error("Belum ada rilis (404)")
+                    else -> error("HTTP $code")
+                }
             } finally {
-                conn.disconnect()
+                c.disconnect()
             }
         }
+        error("Terlalu banyak redirect")
     }
 
     fun sha256(f: File): String {

@@ -1,13 +1,26 @@
-name: Build APK
-on: [push, workflow_dispatch]
+name: Build
+
+# Cek setiap perubahan: unit test + lint + APK debug. Tidak memakai kunci rilis.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '17' }
-      - run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test, lint, build
+        run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: loc-kreen-debug

@@ -1,150 +1,118 @@
-# loc kreen (Android) — v1.3
+# loc kreen
 
-Layar kunci yang dibuka dengan menjawab soal matematika sederhana (angka satu digit).
-Versi 1.3 menambahkan panduan wajib Xiaomi/POCO, uji otomatis, dan pembaruan mandiri
-lewat rilis GitHub.
+Layar kunci Android yang dibuka dengan menjawab soal matematika sederhana (angka satu digit).
+Dioptimalkan untuk Xiaomi / Redmi / POCO (MIUI & HyperOS), dengan auto-update dari GitHub Releases.
 
-## Instal
+## Pasang pertama kali (sekali saja per HP)
 
-1. **Hapus dulu loc kreen versi lama** (1.0–1.2) dari HP. Versi 1.3 ditandatangani kunci
-   rilis baru, jadi Android menolak memasangnya sebagai pembaruan. Menghapus aplikasi juga
-   menghapus pengaturannya.
-2. Pasang `loc-kreen-1.3.apk` (izinkan "Instal aplikasi tak dikenal").
-3. Buka **loc kreen**, izinkan **Notifikasi**.
-4. Nyalakan **Aktifkan kunci** → izinkan **Tampil di atas aplikasi lain** (wajib).
-5. Di bagian **Izin**, tekan **Izinkan** pada **Tanpa batasan baterai**.
-6. Di Xiaomi/POCO, selesaikan **Pengaturan wajib Xiaomi / POCO** (6 langkah) sampai
-   **Uji otomatis** menulis *Berhasil*.
-7. Tekan **Coba layar kunci sekarang**.
+1. Unduh APK terbaru (`loc-kreen-1.3.1.apk` atau lebih baru) dari halaman **Releases**, buka, izinkan "Instal aplikasi tidak dikenal".
+2. Bila versi lama (Kunci Matematika / loc kreen 1.0–1.2) masih terpasang, aplikasi menampilkan
+   peringatan merah: tekan **Hapus versi lama**.
+3. Nyalakan **Aktifkan kunci**, lalu selesaikan bagian
+   **Pengaturan wajib Xiaomi / POCO** (6 langkah) sampai semua bertanda ✓.
+4. Matikan lalu nyalakan layar. Bagian **Uji otomatis** harus menulis *Berhasil*.
+5. Di bagian **Update**, izinkan **Instal update**.
 
-## Panduan Xiaomi / POCO
+Mulai versi 1.3.1, semua versi berikutnya terpasang lewat auto-update.
 
-| # | Langkah | Dicek otomatis? |
-|---|---|---|
-| 1 | Tampil di atas aplikasi lain | Ya |
-| 2 | Tampilkan di layar Kunci (izin MIUI) | Ya, lewat op tidak resmi |
-| 3 | Pop-up dari latar belakang (izin MIUI) | Ya, lewat op tidak resmi |
-| 4 | Mulai otomatis (Autostart) | Tidak — centang manual |
-| 5 | Penghemat baterai: Tidak ada batasan | Tidak — centang manual |
-| 6 | Kunci di Recents | Tidak — centang manual |
+### "App not installed"
 
-Langkah 2 dan 3 memakai `AppOpsManager.checkOpNoThrow` dengan op internal MIUI
-(`10020` dan `10021`). Bila ROM tidak menyediakan op tersebut, statusnya
-**"? Tidak bisa dicek"** dan tidak pernah dianggap aman.
+Sejak 1.3 ID aplikasi adalah `id.lockreen`. Versi 1.0–1.2 memakai `id.kuncimatematika` dengan kunci
+tanda tangan sementara; bila ID-nya sama, sisa instalasi lama (termasuk di Ruang kedua / Aplikasi
+ganda Xiaomi) membuat Android menolak dengan `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, yang di MIUI
+tampil sebagai "App not installed". Diuji di emulator Android 9: pemasangan 1.3 berhasil walau
+versi lama masih ada, dan tombol **Hapus versi lama** menghapusnya.
 
-### Uji otomatis
+### Dari 1.3 ke 1.3.1: pasang manual sekali
 
-Setiap `SCREEN_OFF`, layanan mencatat waktu percobaan lalu membuka layar soal. Layar soal
-mencatat waktu benar-benar terbuka. Pengaturan membandingkan keduanya:
+Auto-update di 1.3 punya bug: setelah unduhan selesai, berkas `.part` yang baru ditulis ikut
+terhapus sebelum di-rename, sehingga update selalu gagal ("Gagal menyimpan APK"). Diperbaiki di
+1.3.1 (`Updater.download`). Karena 1.3 tidak bisa memperbarui dirinya sendiri, pasang 1.3.1 secara
+manual sekali, langsung di atas 1.3: kuncinya sama, pengaturan tetap tersimpan. Setelah itu
+pembaruan berjalan otomatis.
 
-- **Berhasil** — layar soal terbuka otomatis.
-- **Sedang diuji…** — belum 10 detik sejak layar mati.
-- **GAGAL** — layar soal tidak terbuka; periksa langkah 1–3.
+### Diagnostik
 
-## Memperbarui dari v1.3 yang sudah terpasang
+Bila layar soal hilang sendiri, buka aplikasi → **Diagnostik** → **Salin log**. Log mencatat kapan
+layar soal dibuka, ditutupi jendela lain, ditutup atau crash, beserta status izin Xiaomi.
 
-v1.3 yang beredar punya bug di `Updater.download`: setelah mengunduh, semua berkas di
-folder unduhan dihapus kecuali nama APK final — termasuk berkas `.part` yang baru ditulis.
-Akibatnya `renameTo` selalu gagal dan update tidak pernah bisa dipasang. Bug ini sudah
-diperbaiki di source ini.
+## Merilis versi baru
 
-Karena itu, update pertama dari v1.3 **harus dipasang manual sekali**:
+1. Buka tab **Actions** → **Release** → **Run workflow**.
+2. Isi **versi** (mis. `1.4`, harus lebih tinggi dari rilis terakhir) dan catatan singkat (opsional).
+3. Tekan **Run workflow**. Sekitar 5 menit kemudian muncul rilis `v1.4` berisi APK bertanda tangan
+   dan `update.json`.
 
-- Bila APK baru ditandatangani **kunci yang sama** dengan v1.3: pasang langsung di atas
-  v1.3. Android menerimanya, pengaturan tetap tersimpan.
-- Bila memakai **kunci baru**: hapus v1.3 dulu, lalu pasang APK baru. Pengaturan lama hilang.
+Di HP: aplikasi mengecek sekali sehari (dan setiap kali dibuka, paling sering tiap 6 jam), mengunduh
+APK, mencocokkan SHA-256, lalu menampilkan notifikasi **"loc kreen 1.4 tersedia"**. Ketuk, lalu
+**Perbarui**. Di Android 12+ update bisa terpasang tanpa ketukan bila loc kreen sendiri pemasang
+terakhirnya; di MIUI/HyperOS biasanya tetap muncul konfirmasi.
 
-Setelah versi yang diperbaiki terpasang, pembaruan berikutnya berjalan otomatis.
+Pengaturan dan statistik tetap tersimpan. Bila update terpasang saat HP terkunci, layar soal muncul lagi.
 
-## Pembaruan mandiri
+### Nomor versi
 
-- Aplikasi mengecek `releases/latest/download/update.json` (paling sering 6 jam sekali,
-  ditambah JobScheduler harian).
-- APK diunduh, dicocokkan **SHA-256**, lalu dipasang lewat `PackageInstaller`.
-- Bila pemasangan senyap tidak diizinkan ROM, muncul notifikasi; cukup ketuk **Perbarui**.
-- Pengaturan tetap tersimpan karena pembaruan memakai package yang sama.
-- Bila update terpasang saat HP terkunci, layar soal langsung muncul lagi.
-- `update.json` hanya menerima `apkUrl` **https** dan SHA-256 64 digit heksadesimal.
+`versionCode` diturunkan dari nama: `1.4` → 10400, `1.4.2` → 10402 (`app/build.gradle.kts` dan
+`UpdateInfo.codeFor`, diuji di `UpdateInfoTest`). Setiap komponen maksimal 99.
 
-## Rilis baru
+## Kunci tanda tangan (PENTING)
 
-Buka **Actions → Release → Run workflow**, isi versi (mis. `1.4`), lalu Run. Workflow:
-
-1. memvalidasi versi dan menghitung `versionCode` (`1.4` → `10400`);
-2. memulihkan kunci dari 4 secret;
-3. menjalankan unit test, lint, dan `assembleRelease`;
-4. memverifikasi tanda tangan, menghitung SHA-256, dan menulis `update.json`;
-5. menerbitkan rilis GitHub berisi APK + `update.json`.
-
-Secret yang diperlukan:
+Android hanya mau memperbarui aplikasi dengan **kunci yang sama**. Kunci rilis disimpan di
+GitHub Secrets dan **tidak pernah** di-commit:
 
 | Secret | Isi |
 |---|---|
-| `KEYSTORE_BASE64` | isi berkas `.jks` dalam base64 |
+| `KEYSTORE_BASE64` | file `loc-kreen-release.jks`, di-base64 |
 | `KEYSTORE_PASSWORD` | password keystore |
-| `KEY_ALIAS` | alias kunci |
-| `KEY_PASSWORD` | password kunci |
+| `KEY_ALIAS` | `loc-kreen` |
+| `KEY_PASSWORD` | password kunci (sama dengan keystore) |
 
-> **Penting:** kunci ini permanen. Bila hilang, aplikasi yang sudah terpasang tidak bisa
-> diperbarui lagi dan setiap HP harus memasang ulang. Simpan di dua tempat aman.
+Simpan cadangan `loc-kreen-release.jks` dan password-nya di tempat aman (password manager +
+penyimpanan offline). **Bila kunci hilang, update otomatis tidak mungkin lagi**: setiap HP harus
+menghapus aplikasi dan memasang ulang.
+
+Sidik jari sertifikat (SHA-256):
+`21:60:2A:38:ED:DF:BD:8B:3A:A3:6D:EF:00:DD:D5:FC:92:F8:ED:B5:82:C2:BA:F9:D4:BC:14:35:94:0D:8A:DE`
+
+## Keamanan update
+
+- Hanya `https`; redirect ke non-https ditolak.
+- SHA-256 APK harus cocok dengan `update.json`, kalau tidak file dibuang.
+- Android sendiri menolak APK yang ditandatangani kunci lain, jadi orang lain tidak bisa
+  mendorong "update" palsu walau bisa mengubah `update.json`.
 
 ## Cara kerja
 
 | Bagian | Fungsi |
 |---|---|
-| `LockService` | Layanan latar depan yang menunggu `SCREEN_OFF`, lalu mengunci dan membuka `LockActivity` |
-| `LockActivity` | Layar soal di atas keyguard (`showWhenLocked`); tombol Back diblok |
+| `LockService` | Layanan latar depan; saat layar mati, mengunci dan membuka `LockActivity` |
+| `LockActivity` | Layar soal di atas keyguard (`showWhenLocked`); Back diblok; mencatat uji otomatis |
 | `QuestionGenerator` | Soal angka satu digit; jawaban bilangan bulat 0–81 |
-| `BootReceiver` | Menyalakan layanan setelah restart dan menjadwalkan cek update |
-| `MainActivity` | Pengaturan, panduan Xiaomi, uji otomatis, dan bagian update |
-| `Miui` | Deteksi op MIUI dan pintasan halaman izin khusus |
-| `Updater` | Cek rilis, unduh APK, verifikasi SHA-256, pasang lewat `PackageInstaller` |
-| `UpdateJobService` | Cek update harian lewat `JobScheduler` |
-| `InstallReceiver` | Menangani hasil pemasangan dan dialog persetujuan ROM |
-| `OemSettings` | Pintasan halaman pengaturan merek lain (Oppo, Vivo, Huawei, Samsung, Asus) |
+| `Miui` | Membaca izin khusus MIUI (op 10020/10021) dan membuka halaman pengaturannya |
+| `OemSettings` | Pintasan pengaturan untuk merek lain |
+| `Updater`, `UpdateJobService`, `InstallReceiver` | Cek, unduh, verifikasi, pasang update |
+| `BootReceiver` | Menyalakan layanan setelah restart / update; menjadwalkan cek update |
+| `MainActivity` | Pengaturan, status izin, uji otomatis, update |
 
-Aturan:
-- Semua angka satu digit (1–9). **Mudah**: + −, jawaban 0–9. **Sedang**: + −, jawaban
-  sampai 18. **Sulit**: × 2–9.
-- Jumlah soal benar berturut-turut: 1–3.
-- 3× salah → keypad dikunci 15 detik dan soal diganti.
-- **Mode ketat**: Home/Recents memunculkan layar soal lagi.
-- **Panggilan darurat**: dialer 112 dan mode ketat ditangguhkan 2 menit.
+Aturan kunci: 3× salah → keypad dikunci 15 detik. **Mode ketat**: Home/Recents memunculkan soal lagi.
+**Panggilan darurat**: membuka dialer 112 dan menangguhkan mode ketat 2 menit.
 
-## Catatan v1.3
+## Batasan
 
-- Atribut `turnScreenOn` dihapus. Di 1.0–1.2 atribut itu bisa menyalakan layar lagi
-  sesaat setelah dimatikan, sehingga layar soal muncul tanpa pengguna membuka HP.
-- `versionCode` dibaca dari `BuildConfig`, bukan `longVersionCode` (API 28), sehingga
-  tidak crash di Android 8.1.
+- Tampil **di atas** kunci bawaan Android, bukan menggantikannya. PIN/pola HP tetap berlaku.
+- Panel notifikasi tetap bisa ditarik di atas layar soal.
+- Status izin MIUI dibaca lewat API tidak resmi; bila tidak terbaca ditampilkan "Tidak bisa dicek".
+- Pintasan halaman pengaturan MIUI tidak resmi; bila tidak ditemukan, yang dibuka "Info aplikasi".
+- Google Play tidak mengizinkan beberapa izin yang dipakai (optimasi baterai, instal paket);
+  aplikasi ini untuk dipasang langsung dari APK.
 
-## Batasan (penting)
+## Build lokal
 
-- Aplikasi ini tampil **di atas** kunci bawaan Android, bukan menggantikannya. PIN atau
-  pola HP tetap diminta setelah soal terjawab.
-- Notifikasi dan panel cepat tetap bisa ditarik di atas layar soal.
-- Tombol darurat sengaja memberi jalan keluar. Kunci aktif lagi saat layar mati berikutnya.
-- Bila layanan dimatikan paksa oleh sistem atau pengguna, kunci berhenti sampai aplikasi
-  dibuka lagi.
-- HP harus bisa mengunduh dari GitHub. Repo rilis harus **public**; repo privat tidak bisa
-  diakses oleh aplikasi tanpa token.
-
-## Build dari sumber
-
-Butuh JDK 17+ dan Android SDK (platform 35).
+JDK 17+ dan Android SDK (platform 35).
 
 ```bash
-./gradlew testDebugUnitTest lintDebug assembleDebug
+./gradlew testDebugUnitTest assembleDebug
 ```
 
-APK debug ada di `app/build/outputs/apk/debug/app-debug.apk`.
-
-Untuk APK rilis bertanda tangan:
-
-```bash
-export LOC_KREEN_KEYSTORE=/path/keystore.jks
-export LOC_KREEN_STORE_PASSWORD=...
-export LOC_KREEN_KEY_ALIAS=...
-export LOC_KREEN_KEY_PASSWORD=...
-./gradlew assembleRelease -PappVersion=1.3
-```
+Untuk APK rilis, buat `keystore.properties` di root (lihat tabel secret di atas, `storeFile` = path
+ke `.jks`), lalu `./gradlew assembleRelease -PappVersionName=1.4`.
