@@ -17,19 +17,29 @@ Mulai versi 1.3.1, semua versi berikutnya terpasang lewat auto-update.
 
 ### "App not installed"
 
-Sejak 1.3 ID aplikasi adalah `id.lockreen`. Versi 1.0–1.2 memakai `id.kuncimatematika` dengan kunci
-tanda tangan sementara; bila ID-nya sama, sisa instalasi lama (termasuk di Ruang kedua / Aplikasi
-ganda Xiaomi) membuat Android menolak dengan `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, yang di MIUI
-tampil sebagai "App not installed". Diuji di emulator Android 9: pemasangan 1.3 berhasil walau
-versi lama masih ada, dan tombol **Hapus versi lama** menghapusnya.
+Build 1.3.1 memakai ID aplikasi `id.lockreen`. APK 1.3 dari sesi sebelumnya
+(`loc-kreen-1.3.apk`) memakai `id.kuncimatematika` dengan kunci tanda tangan sementara; bila ID-nya
+sama, sisa instalasi lama (termasuk di Ruang kedua / Aplikasi ganda Xiaomi) membuat Android menolak
+dengan `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, yang di MIUI tampil sebagai "App not installed".
+Diuji di emulator Android 9: pemasangan 1.3.1 berhasil walau versi lama masih ada, dan tombol
+**Hapus versi lama** menghapusnya.
 
 ### Dari 1.3 ke 1.3.1: pasang manual sekali
 
 Auto-update di 1.3 punya bug: setelah unduhan selesai, berkas `.part` yang baru ditulis ikut
 terhapus sebelum di-rename, sehingga update selalu gagal ("Gagal menyimpan APK"). Diperbaiki di
-1.3.1 (`Updater.download`). Karena 1.3 tidak bisa memperbarui dirinya sendiri, pasang 1.3.1 secara
-manual sekali, langsung di atas 1.3: kuncinya sama, pengaturan tetap tersimpan. Setelah itu
-pembaruan berjalan otomatis.
+1.3.1 (`Updater.download`). Karena 1.3 tidak bisa memperbarui dirinya sendiri, 1.3.1 harus dipasang
+manual sekali.
+
+Perhatikan ID paketnya:
+
+- Jika di HP masih ada 1.3 (`id.kuncimatematika`), 1.3.1 (`id.lockreen`) terpasang sebagai
+  **aplikasi terpisah**, bukan menimpa 1.3. Pengaturan 1.3 tidak ikut pindah; atur ulang 1.3.1,
+  lalu hapus 1.3 lewat tombol **Hapus versi lama**.
+- Jika yang terpasang sudah 1.3.1 (`id.lockreen`), pemasangan versi berikutnya menimpa aplikasi
+  yang sama dan pengaturan tetap tersimpan.
+
+Setelah 1.3.1 aktif, pembaruan berikutnya berjalan otomatis.
 
 ### Diagnostik
 
