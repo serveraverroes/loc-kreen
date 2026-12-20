@@ -9,7 +9,7 @@ Dioptimalkan untuk Xiaomi / Redmi / POCO (MIUI & HyperOS), dengan auto-update da
 2. Bila versi lama (Kunci Matematika / loc kreen 1.0–1.2) masih terpasang, aplikasi menampilkan
    peringatan merah: tekan **Hapus versi lama**.
 3. Nyalakan **Aktifkan kunci**, lalu selesaikan bagian
-   **Pengaturan wajib Xiaomi / POCO** (6 langkah) sampai semua bertanda ✓.
+   **Pengaturan wajib Xiaomi / POCO** (7 langkah) sampai semua bertanda ✓.
 4. Matikan lalu nyalakan layar. Bagian **Uji otomatis** harus menulis *Berhasil*.
 5. Di bagian **Update**, izinkan **Instal update**.
 
@@ -40,6 +40,20 @@ Perhatikan ID paketnya:
   yang sama dan pengaturan tetap tersimpan.
 
 Setelah 1.3.1 aktif, pembaruan berikutnya berjalan otomatis.
+
+### Panggilan darurat (sejak 1.3.2)
+
+Tombol **Panggilan darurat** membuka dialer 112 selama 2 menit. Mulai 1.3.2 `LockService`
+mengawasi aplikasi yang tampil di layar depan selama jendela itu:
+
+- dialer, layar panggilan, dan dialog sistem tetap boleh tampil;
+- begitu pengguna menekan **Home/Recents** dari dialer dan launcher/aplikasi lain tampil,
+  `LockActivity` langsung dibuka lagi (dalam ±0,5 detik);
+- setelah 2 menit, pengawasan tetap berjalan sampai pengguna keluar dari dialer.
+
+Pengawasan ini memerlukan izin **Akses data penggunaan**. Tanpa izin itu, tombol darurat tetap
+berfungsi tetapi alur dialer → Home masih bisa membuka daftar aplikasi. Izin diberikan lewat
+**Izin → Akses data penggunaan → Izinkan**, atau langkah 7 di panduan Xiaomi/POCO.
 
 ### Diagnostik
 
@@ -95,7 +109,8 @@ Sidik jari sertifikat (SHA-256):
 
 | Bagian | Fungsi |
 |---|---|
-| `LockService` | Layanan latar depan; saat layar mati, mengunci dan membuka `LockActivity` |
+| `LockService` | Layanan latar depan; saat layar mati, mengunci dan membuka `LockActivity`; mengawasi layar depan selama mode darurat |
+| `Foreground` | Membaca paket layar depan lewat UsageStats (butuh izin Akses data penggunaan) |
 | `LockActivity` | Layar soal di atas keyguard (`showWhenLocked`); Back diblok; mencatat uji otomatis |
 | `QuestionGenerator` | Soal angka satu digit; jawaban bilangan bulat 0–81 |
 | `Miui` | Membaca izin khusus MIUI (op 10020/10021) dan membuka halaman pengaturannya |
@@ -105,7 +120,8 @@ Sidik jari sertifikat (SHA-256):
 | `MainActivity` | Pengaturan, status izin, uji otomatis, update |
 
 Aturan kunci: 3× salah → keypad dikunci 15 detik. **Mode ketat**: Home/Recents memunculkan soal lagi.
-**Panggilan darurat**: membuka dialer 112 dan menangguhkan mode ketat 2 menit.
+**Panggilan darurat**: membuka dialer 112 dan menangguhkan mode ketat 2 menit. Dengan izin
+**Akses data penggunaan**, menekan Home/Recents dari dialer akan memunculkan layar soal lagi.
 
 ## Batasan
 

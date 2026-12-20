@@ -11,7 +11,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.Settings
 
 /**
@@ -20,6 +22,55 @@ import android.provider.Settings
  * ACTION_SCREEN_OFF hanya bisa didaftarkan secara dinamis, karena itu perlu layanan ini.
  */
 class LockService : Service() {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var watching = false
+    private var lastRelaunchAt = 0L
+
+    /**
+     * Saat mode darurat aktif, awasi aplikasi di layar depan. Selama pengguna berada di
+     * dialer atau layar panggilan, ia boleh menelepon. Begitu ia menekan Home/Recents dan
+     * aplikasi lain (launcher) menjadi layar depan, layar soal langsung dibuka lagi,
+     * sehingga panggilan darurat tidak bisa dipakai sebagai jalan pintas.
+     */
+    private val emergencyWatch = object : Runnable {
+        override fun run() {
+            val prefs = Prefs(this@LockService)
+            if (!prefs.locked || prefs.emergencyUntil == 0L) {
+                watching = false
+                return
+            }
+            if (!Foreground.hasUsageAccess(this@LockService)) {
+                Diag.log(this@LockService, "Mode darurat: izin Akses data penggunaan belum ada, pengawas berhenti")
+                watching = false
+                return
+            }
+            val now = System.currentTimeMillis()
+            val expired = now >= prefs.emergencyUntil
+            val fg = Foreground.packageName(this@LockService)
+            if (fg == packageName) {
+                if (expired) {
+                    prefs.emergencyUntil = 0L
+                    watching = false
+                    return
+                }
+            } else if (fg != null) {
+                val allowed = if (expired) Foreground.isCallUi(fg) else Foreground.allowedDuringEmergency(this@LockService, fg)
+                if (!allowed && now - lastRelaunchAt > 800L) {
+                    lastRelaunchAt = now
+                    Diag.log(this@LockService, "Mode darurat: layar depan $fg, layar soal dibuka lagi")
+                    LockActivity.launch(this@LockService, fromBackground = true)
+                }
+            }
+            // Setelah jendela 2 menit habis, tetap awasi dialer sampai pengguna keluar,
+            // tetapi berhenti setelah 10 menit agar tidak memeriksa selamanya.
+            if (expired && now - prefs.emergencyUntil > 10 * 60 * 1000L) {
+                watching = false
+                return
+            }
+            handler.postDelayed(this, if (expired) 800L else 400L)
+        }
+    }
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -53,14 +104,23 @@ class LockService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_WATCH_EMERGENCY) startEmergencyWatch()
         checkOverlayPermission()
         return START_STICKY
     }
 
     override fun onDestroy() {
+        handler.removeCallbacks(emergencyWatch)
+        watching = false
         getSystemService(NotificationManager::class.java).cancel(WARN_ID)
         runCatching { unregisterReceiver(screenReceiver) }
         super.onDestroy()
+    }
+
+    private fun startEmergencyWatch() {
+        if (watching) return
+        watching = true
+        handler.post(emergencyWatch)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -120,6 +180,7 @@ class LockService : Service() {
         private const val NOTIF_ID = 1
         private const val WARN_CHANNEL = "peringatan"
         private const val WARN_ID = 2
+        private const val ACTION_WATCH_EMERGENCY = "id.kuncimatematika.action.WATCH_EMERGENCY"
 
         fun start(context: Context) {
             context.startForegroundService(Intent(context, LockService::class.java))
@@ -127,6 +188,15 @@ class LockService : Service() {
 
         fun stop(context: Context) {
             context.stopService(Intent(context, LockService::class.java))
+        }
+
+        /** Mulai pengawasan layar depan selama mode panggilan darurat. */
+        fun watchEmergency(context: Context) {
+            runCatching {
+                context.startService(
+                    Intent(context, LockService::class.java).setAction(ACTION_WATCH_EMERGENCY)
+                )
+            }
         }
     }
 }

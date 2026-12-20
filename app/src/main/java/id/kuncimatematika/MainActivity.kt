@@ -35,6 +35,8 @@ class MainActivity : Activity() {
     private lateinit var tvStats: TextView
     private lateinit var tvBattery: TextView
     private lateinit var btnBattery: Button
+    private lateinit var tvUsage: TextView
+    private lateinit var btnUsage: Button
     private lateinit var tvWarn: TextView
     private lateinit var tvSelfTest: TextView
     private lateinit var tvVersion: TextView
@@ -67,6 +69,8 @@ class MainActivity : Activity() {
         tvStats = findViewById(R.id.tv_stats)
         tvBattery = findViewById(R.id.tv_battery)
         btnBattery = findViewById(R.id.btn_battery)
+        tvUsage = findViewById(R.id.tv_usage)
+        btnUsage = findViewById(R.id.btn_usage)
         tvWarn = findViewById(R.id.tv_warn)
         tvSelfTest = findViewById(R.id.tv_selftest)
         tvVersion = findViewById(R.id.tv_version)
@@ -78,6 +82,7 @@ class MainActivity : Activity() {
         btnInstallPerm = findViewById(R.id.btn_install_perm)
 
         btnBattery.setOnClickListener { requestIgnoreBattery() }
+        btnUsage.setOnClickListener { openUsageSettings() }
         btnUpdate.setOnClickListener { onUpdateButton() }
         btnInstallPerm.setOnClickListener { openInstallPermission() }
         findViewById<Button>(R.id.btn_remove_old).setOnClickListener {
@@ -150,7 +155,7 @@ class MainActivity : Activity() {
 
     private fun diagText(): String {
         val miui = if (Miui.isXiaomi()) " | lock-screen=${Miui.opAllowed(this, Miui.OP_SHOW_WHEN_LOCKED)} bg-start=${Miui.opAllowed(this, Miui.OP_BACKGROUND_START_ACTIVITY)}" else ""
-        val perms = "overlay=${Settings.canDrawOverlays(this)} aktif=${prefs.enabled} ketat=${prefs.strict}$miui"
+        val perms = "overlay=${Settings.canDrawOverlays(this)} usage=${Foreground.hasUsageAccess(this)} aktif=${prefs.enabled} ketat=${prefs.strict}$miui"
         return Diag.header() + "\n" + perms + "\n" + Diag.read(this).ifBlank { getString(R.string.diag_empty) }
     }
 
@@ -185,6 +190,10 @@ class MainActivity : Activity() {
         val battery = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
         tvBattery.setText(if (battery) R.string.perm_granted else R.string.perm_recommended)
         btnBattery.isEnabled = !battery
+
+        val usage = Foreground.hasUsageAccess(this)
+        tvUsage.setText(if (usage) R.string.perm_granted else R.string.perm_usage_missing)
+        btnUsage.isEnabled = !usage
 
         findViewById<View>(R.id.old_section).visibility = if (oldVersionInstalled()) View.VISIBLE else View.GONE
         xiaomiSteps.forEach { showStatus(it.status, it.check()) }
@@ -285,6 +294,8 @@ class MainActivity : Activity() {
         row(5, R.string.x5_title, R.string.x5_detail, null, "battery",
             R.string.open_settings) { Miui.openBatterySaver(this) }
         row(6, R.string.x6_title, R.string.x6_detail, null, "recents", null, null)
+        row(7, R.string.x7_title, R.string.x7_detail, { Foreground.hasUsageAccess(this) }, null,
+            R.string.open_settings) { openUsageSettings() }
     }
 
     private fun showStatus(tv: TextView, st: St) {
@@ -416,6 +427,11 @@ class MainActivity : Activity() {
 
     private fun openOverlaySettings() {
         startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+    }
+
+    private fun openUsageSettings() {
+        runCatching { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+            .onFailure { OemSettings.openAppInfo(this) }
     }
 
     private fun requestNotif() {

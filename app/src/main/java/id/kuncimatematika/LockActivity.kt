@@ -16,6 +16,7 @@ import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import android.window.OnBackInvokedDispatcher
 
 class LockActivity : Activity() {
@@ -275,10 +276,19 @@ class LockActivity : Activity() {
         }
     }
 
-    /** Membuka dialer 112 dan menangguhkan mode ketat 2 menit. Kunci aktif lagi saat layar mati. */
+    /**
+     * Membuka dialer 112 dan menangguhkan mode ketat 2 menit. Selama itu LockService
+     * mengawasi layar depan: dialer dan layar panggilan boleh tampil, tetapi begitu pengguna
+     * menekan Home/Recents dan aplikasi lain tampil, layar soal langsung dibuka lagi.
+     */
     private fun emergency() {
         Diag.log(this, "Tombol darurat ditekan")
+        if (!Foreground.hasUsageAccess(this)) {
+            Toast.makeText(this, R.string.emerg_need_usage, Toast.LENGTH_LONG).show()
+            Diag.log(this, "Mode darurat: izin Akses data penggunaan belum diberikan")
+        }
         prefs.emergencyUntil = System.currentTimeMillis() + 120_000
+        LockService.watchEmergency(this)
         runCatching {
             startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:112")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }

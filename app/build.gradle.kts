@@ -7,7 +7,7 @@ plugins {
 
 // Versi: -PappVersionName=1.4 dari workflow Release. versionCode diturunkan dari nama
 // (1.4 → 10400, 1.4.2 → 10402) dengan rumus yang sama dengan UpdateInfo.codeFor().
-val appVersionName = (findProperty("appVersionName") as String?) ?: "1.3.1"
+val appVersionName = (findProperty("appVersionName") as String?) ?: "1.3.2"
 val appVersionCode = run {
     require(Regex("""^\d{1,2}\.\d{1,2}(\.\d{1,2})?$""").matches(appVersionName)) {
         "appVersionName harus berformat 1.4 atau 1.4.2, bukan '$appVersionName'"
